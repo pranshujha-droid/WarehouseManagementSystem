@@ -1,0 +1,64 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: pharma-wms-db
+    environment:
+      POSTGRES_DB: pharma_wms
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d pharma_wms"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    container_name: pharma-wms-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=pharma_wms;Username=postgres;Password=${POSTGRES_PASSWORD:-postgres}"
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:-DEV_ONLY_CHANGE_ME_PHARMA_WMS_SUPER_SECRET_KEY_2026_32CHARS!}
+      AiAgents__Provider: ${AI_PROVIDER:-Mock}
+      AiAgents__ModelId: ${AI_MODEL_ID:-gpt-4o-mini}
+      AiAgents__ApiKey: ${AI_API_KEY:-}
+      AiAgents__Endpoint: ${AI_ENDPOINT:-}
+      Cors__AllowedOrigins__0: "http://localhost:3000"
+      Cors__AllowedOrigins__1: "http://localhost:5173"
+    ports:
+      - "5000:8080"
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    container_name: pharma-wms-web
+    depends_on:
+      - api
+    ports:
+      - "3000:80"
+
+  mcp:
+    build:
+      context: .
+      dockerfile: services/mcp/Dockerfile
+    container_name: pharma-wms-mcp
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=pharma_wms;Username=postgres;Password=${POSTGRES_PASSWORD:-postgres}"
+    stdin_open: true
+    tty: true
+
+volumes:
+  pgdata:

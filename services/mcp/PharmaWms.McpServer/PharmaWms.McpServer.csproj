@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>PharmaWms.McpServer</RootNamespace>
+    <AssemblyName>PharmaWms.McpServer</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="ModelContextProtocol" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\api\PharmaWms.Application\PharmaWms.Application.csproj" />
+    <ProjectReference Include="..\..\api\PharmaWms.Domain\PharmaWms.Domain.csproj" />
+    <ProjectReference Include="..\..\api\PharmaWms.Infrastructure\PharmaWms.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

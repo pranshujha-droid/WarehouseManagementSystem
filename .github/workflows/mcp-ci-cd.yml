@@ -1,0 +1,49 @@
+name: MCP Server CI/CD (.NET 8)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'services/mcp/**'
+      - 'services/api/PharmaWms.Domain/**'
+      - 'services/api/PharmaWms.Application/**'
+      - 'services/api/PharmaWms.Infrastructure/**'
+      - 'Directory.Build.props'
+      - 'Directory.Packages.props'
+      - '.github/workflows/mcp-ci-cd.yml'
+  pull_request:
+    paths:
+      - 'services/mcp/**'
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-mcp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build MCP Server
+        run: dotnet build services/mcp/PharmaWms.McpServer/PharmaWms.McpServer.csproj --configuration Release
+
+  build-and-push-image:
+    needs: build-mcp
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: services/mcp/Dockerfile
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/pharma-wms-mcp:${{ github.sha }},ghcr.io/${{ github.repository_owner }}/pharma-wms-mcp:latest
