@@ -19,7 +19,7 @@ services:
   api:
     build:
       context: .
-      dockerfile: services/api/Dockerfile
+      dockerfile: Dockerfile
     container_name: pharma-wms-api
     depends_on:
       postgres:

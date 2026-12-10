@@ -72,3 +72,50 @@ export interface AgentChatResponse {
   reply: string;
   timestampUtc: string;
 }
+
+export enum BatchStatus {
+  Quarantine = 1,
+  QcTesting = 2,
+  Approved = 3,
+  OnHold = 4,
+  Rejected = 5,
+  Exhausted = 6,
+  Expired = 7
+}
+
+export enum ScanType {
+  Barcode = 1,
+  QrCode = 2,
+  RfidEpc = 3,
+  Gs1128 = 4
+}
+
+export enum ScanAction {
+  Lookup = 1,
+  Putaway = 2,
+  Pick = 3,
+  Ship = 4,
+  CycleCount = 5,
+  ReturnReceipt = 6
+}
+
+export enum ReturnType {
+  CustomerReturn = 1,
+  SupplierReturn = 2
+}
+
+export enum ReturnCondition {
+  Good = 1,
+  Damaged = 2,
+  Expired = 3,
+  Recall = 4,
+  TemperatureExcursion = 5
+}
+
+export enum ReturnStatus {
+  Received = 1,
+  QuarantineInspection = 2,
+  Restocked = 3,
+  Scrapped = 4,
+  ReturnedToVendor = 5
+}

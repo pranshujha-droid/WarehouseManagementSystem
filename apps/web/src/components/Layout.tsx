@@ -8,21 +8,32 @@ import {
   ThermometerSnowflake,
   ShieldCheck,
   Bot,
-  LogOut
+  LogOut,
+  Activity,
+  ScanBarcode,
+  Truck,
+  Database,
+  KeyRound
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { CopilotDrawer } from './CopilotDrawer';
+import { ChangePasswordModal } from './ChangePasswordModal';
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const { user, logout, hasRole } = useAuth();
   const [copilotOpen, setCopilotOpen] = useState(false);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
 
   const navItems = [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard, show: true },
+    { to: '/live-inventory', label: 'Live Inventory', icon: Activity, show: true },
     { to: '/receiving', label: 'Receiving (GRN)', icon: PackageCheck, show: true },
+    { to: '/scanner-putaway', label: 'Scanner & Put-Away', icon: ScanBarcode, show: true },
     { to: '/batches', label: 'Batches & QA', icon: Boxes, show: true },
     { to: '/picking', label: 'FEFO Picking', icon: ClipboardList, show: true },
+    { to: '/shipping-returns', label: 'Shipping & Returns', icon: Truck, show: true },
     { to: '/cold-chain', label: 'Cold Chain', icon: ThermometerSnowflake, show: true },
+    { to: '/sap-erp', label: 'SAP ERP', icon: Database, show: true },
     {
       to: '/audit-logs',
       label: 'Audit Trail',
@@ -79,7 +90,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </div>
 
           <button
-            onClick={logout}
+            onClick={() => setPasswordModalOpen(true)}
+            className="w-full flex items-center gap-2 px-3 py-1.5 rounded text-xs text-slate-300 hover:bg-slate-800"
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            Update Password
+          </button>
+
+          <button
+            onClick={() => { void logout(); }}
             className="w-full flex items-center gap-2 px-3 py-1.5 rounded text-xs text-slate-300 hover:bg-slate-800"
           >
             <LogOut className="w-3.5 h-3.5" />
@@ -91,6 +110,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <main className="flex-1 p-6 overflow-auto">{children}</main>
 
       <CopilotDrawer open={copilotOpen} onClose={() => setCopilotOpen(false)} />
+      <ChangePasswordModal open={passwordModalOpen} onClose={() => setPasswordModalOpen(false)} />
     </div>
   );
 }

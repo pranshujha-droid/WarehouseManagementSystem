@@ -9,8 +9,6 @@
     <PackageReference Include="ModelContextProtocol" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\api\PharmaWms.Application\PharmaWms.Application.csproj" />
-    <ProjectReference Include="..\..\api\PharmaWms.Domain\PharmaWms.Domain.csproj" />
-    <ProjectReference Include="..\..\api\PharmaWms.Infrastructure\PharmaWms.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\App\App.csproj" />
   </ItemGroup>
 </Project>

@@ -2,16 +2,12 @@ FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
 
 COPY Directory.Build.props Directory.Packages.props ./
-COPY services/api/PharmaWms.Domain/PharmaWms.Domain.csproj services/api/PharmaWms.Domain/
-COPY services/api/PharmaWms.Application/PharmaWms.Application.csproj services/api/PharmaWms.Application/
-COPY services/api/PharmaWms.Infrastructure/PharmaWms.Infrastructure.csproj services/api/PharmaWms.Infrastructure/
+COPY App/App.csproj App/
 COPY services/mcp/PharmaWms.McpServer/PharmaWms.McpServer.csproj services/mcp/PharmaWms.McpServer/
 
 RUN dotnet restore services/mcp/PharmaWms.McpServer/PharmaWms.McpServer.csproj
 
-COPY services/api/PharmaWms.Domain/ services/api/PharmaWms.Domain/
-COPY services/api/PharmaWms.Application/ services/api/PharmaWms.Application/
-COPY services/api/PharmaWms.Infrastructure/ services/api/PharmaWms.Infrastructure/
+COPY App/ App/
 COPY services/mcp/PharmaWms.McpServer/ services/mcp/PharmaWms.McpServer/
 
 RUN dotnet publish services/mcp/PharmaWms.McpServer/PharmaWms.McpServer.csproj -c Release -o /app/publish
