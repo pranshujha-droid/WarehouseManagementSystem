@@ -15,6 +15,8 @@ import { LiveInventoryPage } from './pages/LiveInventoryPage';
 import { ScannerPutawayPage } from './pages/ScannerPutawayPage';
 import { ShippingReturnsPage } from './pages/ShippingReturnsPage';
 import { SapIntegrationPage } from './pages/SapIntegrationPage';
+import { OperationsHubPage } from './pages/OperationsHubPage';
+import { PharmaCompliancePage } from './pages/PharmaCompliancePage';
 
 const queryClient = new QueryClient();
 
@@ -34,6 +36,8 @@ export default function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
             <Route path="/live-inventory" element={<ProtectedRoute><LiveInventoryPage /></ProtectedRoute>} />
+            <Route path="/operations-hub" element={<ProtectedRoute><OperationsHubPage /></ProtectedRoute>} />
+            <Route path="/pharma-compliance" element={<ProtectedRoute><PharmaCompliancePage /></ProtectedRoute>} />
             <Route path="/receiving" element={<ProtectedRoute><ReceivingPage /></ProtectedRoute>} />
             <Route path="/scanner-putaway" element={<ProtectedRoute><ScannerPutawayPage /></ProtectedRoute>} />
             <Route path="/batches" element={<ProtectedRoute><BatchesPage /></ProtectedRoute>} />

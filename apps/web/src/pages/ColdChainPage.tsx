@@ -23,7 +23,9 @@ interface ZoneDto {
 export function ColdChainPage() {
   const qc = useQueryClient();
   const [zoneId, setZoneId] = useState('');
-  const [temp, setTemp] = useState('11.5');
+  const [sensorId, setSensorId] = useState('');
+  const [temp, setTemp] = useState('');
+  const [humidity, setHumidity] = useState('');
   const [triageOutput, setTriageOutput] = useState<string | null>(null);
 
   const { data: zones } = useQuery({
@@ -45,9 +47,9 @@ export function ColdChainPage() {
       method: 'POST',
       body: JSON.stringify({
         zoneId: targetZone,
-        sensorId: 'SENS-CLD-01',
+        sensorId: sensorId.trim(),
         temperatureCelsius: Number(temp),
-        humidityPercent: 55
+        humidityPercent: humidity ? Number(humidity) : null
       })
     });
     qc.invalidateQueries({ queryKey: ['excursion-alerts'] });
@@ -86,6 +88,16 @@ export function ColdChainPage() {
           </select>
         </div>
         <div>
+          <label className="block text-xs font-medium text-slate-600 mb-1">Sensor ID</label>
+          <input
+            value={sensorId}
+            onChange={(e) => setSensorId(e.target.value)}
+            placeholder="SENS-CLD-01"
+            className="border rounded-lg px-3 py-2 text-sm w-32"
+            required
+          />
+        </div>
+        <div>
           <label className="block text-xs font-medium text-slate-600 mb-1">Temp (°C)</label>
           <input
             type="number"
@@ -93,6 +105,17 @@ export function ColdChainPage() {
             value={temp}
             onChange={(e) => setTemp(e.target.value)}
             className="border rounded-lg px-3 py-2 text-sm w-28"
+            required
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-slate-600 mb-1">Humidity (%)</label>
+          <input
+            type="number"
+            step="0.1"
+            value={humidity}
+            onChange={(e) => setHumidity(e.target.value)}
+            className="border rounded-lg px-3 py-2 text-sm w-24"
           />
         </div>
         <button className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-medium">

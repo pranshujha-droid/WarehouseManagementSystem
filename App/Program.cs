@@ -30,26 +30,35 @@ builder.Host.UseSerilog((ctx, lc) => lc
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AddAnnotatedServices(typeof(Program).Assembly);
+if (!builder.Environment.IsEnvironment("Testing"))
+{
+    builder.Services.AddHostedService<PharmaWms.Api.Services.ExpiryMonitorBackgroundService>();
+}
 
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddPharmaAgents(builder.Configuration);
 
 var jwtSection = builder.Configuration.GetSection(JwtSettings.SectionName);
 var jwtSettings = jwtSection.Get<JwtSettings>() ?? new JwtSettings();
-if (builder.Environment.IsProduction())
+if (!builder.Environment.IsDevelopment() && !builder.Environment.IsEnvironment("Testing"))
 {
     var connStr = builder.Configuration["DATABASE_URL_POOLED"]
         ?? builder.Configuration["DATABASE_URL"]
         ?? builder.Configuration.GetConnectionString("DefaultConnection");
     if (string.IsNullOrWhiteSpace(connStr))
-        throw new InvalidOperationException("DATABASE_URL / ConnectionStrings:DefaultConnection must be configured in Production.");
+        throw new InvalidOperationException("DATABASE_URL / ConnectionStrings:DefaultConnection must be configured in non-Development environments.");
 
     if (string.IsNullOrWhiteSpace(jwtSettings.SigningKey) ||
         jwtSettings.SigningKey.Contains("DEV_ONLY", StringComparison.OrdinalIgnoreCase) ||
         jwtSettings.SigningKey.Length < 32)
     {
-        throw new InvalidOperationException("Jwt:SigningKey must be a secure secret (>= 32 chars) in Production.");
+        throw new InvalidOperationException("Jwt:SigningKey must be a secure secret (>= 32 chars) in non-Development environments.");
     }
+
+    var useMockSap = builder.Configuration.GetValue("SapErp:UseMock", true);
+    var sapBaseUrl = builder.Configuration["SapErp:BaseUrl"];
+    if (!useMockSap && string.IsNullOrWhiteSpace(sapBaseUrl))
+        throw new InvalidOperationException("SapErp:BaseUrl must be configured when SapErp:UseMock is false.");
 }
 var keyBytes = Encoding.UTF8.GetBytes(jwtSettings.SigningKey);
 

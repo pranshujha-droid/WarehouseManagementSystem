@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using PharmaWms.Application.Common.Interfaces;
 using PharmaWms.Domain.Attributes;
@@ -8,18 +9,12 @@ using PharmaWms.Domain.Enums;
 namespace PharmaWms.Infrastructure.Integrations;
 
 [Service]
-public sealed class SapSyncService : ISapSyncService
+public sealed class SapSyncService(
+    IAppDbContext db,
+    ISapErpClient sapClient,
+    IOptions<SapErpOptions> options) : ISapSyncService
 {
-    private readonly IAppDbContext _db;
-    private readonly ISapErpClient _sapClient;
-    private readonly SapErpOptions _options;
-
-    public SapSyncService(IAppDbContext db, ISapErpClient sapClient, IOptions<SapErpOptions> options)
-    {
-        _db = db;
-        _sapClient = sapClient;
-        _options = options.Value;
-    }
+    private readonly SapErpOptions _options = options.Value;
 
     public async Task<SapSyncLog> SyncAsync(
         SapDocumentType docType,
@@ -29,6 +24,15 @@ public sealed class SapSyncService : ISapSyncService
         object payload,
         CancellationToken ct = default)
     {
+        var existingSynced = await db.SapSyncLogs
+            .FirstOrDefaultAsync(l =>
+                l.DocumentType == docType &&
+                l.LocalReference == localReference &&
+                l.Status == SapSyncStatus.Synced, ct);
+
+        if (existingSynced is not null)
+            return existingSynced;
+
         var log = new SapSyncLog
         {
             DocumentType = docType,
@@ -41,9 +45,9 @@ public sealed class SapSyncService : ISapSyncService
             Status = SapSyncStatus.Pending
         };
 
-        _db.SapSyncLogs.Add(log);
+        db.SapSyncLogs.Add(log);
 
-        var result = await _sapClient.PostDocumentAsync(docType, localReference, payload, ct);
+        var result = await sapClient.PostDocumentAsync(docType, localReference, payload, ct);
         log.ResponseJson = result.ResponseJson;
         if (result.Success)
         {
@@ -57,7 +61,7 @@ public sealed class SapSyncService : ISapSyncService
             log.ErrorMessage = result.ErrorMessage;
         }
 
-        await _db.SaveChangesAsync(ct);
+        await db.SaveChangesAsync(ct);
         return log;
     }
 }

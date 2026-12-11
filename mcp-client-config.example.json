@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "pharma-wms": {
+      "command": "dotnet",
+      "args": [
+        "run",
+        "--project",
+        "c:\\Users\\PRANSHUJHA\\Desktop\\WarehouseManagement\\services\\mcp\\PharmaWms.McpServer\\PharmaWms.McpServer.csproj"
+      ],
+      "env": {
+        "DOTNET_ROLL_FORWARD": "Major"
+      }
+    }
+  }
+}

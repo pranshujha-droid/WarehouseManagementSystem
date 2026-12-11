@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using PharmaWms.Application.Common.Exceptions;
 using PharmaWms.Application.Common.Interfaces;
 using PharmaWms.Application.DTOs;
 using PharmaWms.Application.Services.Putaway;
@@ -53,6 +54,11 @@ public sealed class BatchScanResolver : IScanTargetResolver
         }
         else if (request.Action == ScanAction.CycleCount && request.Quantity.HasValue)
         {
+            if (request.Quantity.Value < 0)
+                throw new DomainException("Cycle count quantity cannot be negative.", "INVALID_QUANTITY");
+            if (batch.Status is BatchStatus.Quarantine or BatchStatus.Rejected)
+                throw new DomainException($"Cannot cycle-count {batch.Status} batch {batch.BatchNumber}.", "INVALID_BATCH_STATUS");
+
             var delta = request.Quantity.Value - batch.AvailableQuantity;
             batch.AvailableQuantity = request.Quantity.Value;
             _db.InventoryMovements.Add(new InventoryMovement

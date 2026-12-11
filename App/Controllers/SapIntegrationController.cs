@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -78,8 +79,14 @@ public sealed class SapIntegrationController : ControllerBase
         var log = await _db.SapSyncLogs.FirstOrDefaultAsync(l => l.Id == id, ct)
             ?? throw new NotFoundDomainException(nameof(SapSyncLog), id);
 
+        if (log.Status == SapSyncStatus.Synced)
+            throw new DomainException($"SAP log {log.LocalReference} is already synced.", "ALREADY_SYNCED");
+
         log.RetryCount++;
-        var result = await _sapClient.PostDocumentAsync(log.DocumentType, log.LocalReference, log.PayloadJson, ct);
+        object payloadObj = string.IsNullOrWhiteSpace(log.PayloadJson)
+            ? new { }
+            : JsonSerializer.Deserialize<JsonElement>(log.PayloadJson);
+        var result = await _sapClient.PostDocumentAsync(log.DocumentType, log.LocalReference, payloadObj, ct);
         log.ResponseJson = result.ResponseJson;
         if (result.Success)
         {

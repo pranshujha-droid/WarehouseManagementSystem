@@ -3,6 +3,10 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using PharmaWms.Application.Common.Interfaces;
 using PharmaWms.Infrastructure;
+using PharmaWms.Infrastructure.Persistence;
+
+NeonConnectionHelper.LoadDotEnv(Directory.GetCurrentDirectory());
+NeonConnectionHelper.LoadDotEnv(AppContext.BaseDirectory);
 
 var builder = Host.CreateApplicationBuilder(args);
 builder.Logging.AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace);

@@ -34,19 +34,19 @@ export function ShippingReturnsPage() {
   const [tab, setTab] = useState<'shipping' | 'returns'>('shipping');
 
   // Shipment form
-  const [customerName, setCustomerName] = useState('Apollo Hospital Supply');
-  const [shipToAddress, setShipToAddress] = useState('Mumbai Central Pharma Hub, IN');
-  const [carrierName, setCarrierName] = useState('DHL Medical Express');
-  const [salesOrderRef, setSalesOrderRef] = useState('SO-2026-881');
+  const [customerName, setCustomerName] = useState('');
+  const [shipToAddress, setShipToAddress] = useState('');
+  const [carrierName, setCarrierName] = useState('');
+  const [salesOrderRef, setSalesOrderRef] = useState('');
   const [selectedBatchId, setSelectedBatchId] = useState('');
-  const [shipQty, setShipQty] = useState('10');
+  const [shipQty, setShipQty] = useState('');
 
   // Return form
-  const [partyName, setPartyName] = useState('MedPlus Pharmacy Chain');
+  const [partyName, setPartyName] = useState('');
   const [returnMaterialId, setReturnMaterialId] = useState('');
-  const [returnQty, setReturnQty] = useState('5');
+  const [returnQty, setReturnQty] = useState('');
   const [returnCondition, setReturnCondition] = useState<ReturnCondition>(ReturnCondition.Good);
-  const [returnReason, setReturnReason] = useState('Outer carton seal damaged in transit');
+  const [returnReason, setReturnReason] = useState('');
 
   const { data: batches = [] } = useQuery({
     queryKey: ['batches'],

@@ -45,5 +45,28 @@ public sealed class WarehouseFeaturesTests
         parsed.ExtractedGtin.Should().Be("08901234560011");
         parsed.ExtractedBatchNumber.Should().Be("LOT-PARA-2026-01");
         parsed.NormalizedLookup.Should().Be("LOT-PARA-2026-01");
+
+        // Unparenthesized GS1-128 with FNC1 separator (ASCII 29)
+        var fnc1 = parser.Parse("01089012345600111727123110LOT-FNC1-01\u001D21SER99");
+        fnc1.ExtractedGtin.Should().Be("08901234560011");
+        fnc1.ExtractedBatchNumber.Should().Be("LOT-FNC1-01");
+    }
+
+    [Fact]
+    public void BatchLot_RecordTorExposure_AutoHoldsWhenLimitBreached()
+    {
+        var batch = new BatchLot
+        {
+            BatchNumber = "VAX-001",
+            Status = BatchStatus.Approved,
+            MaxTorMinutes = 120m,
+            AccumulatedTorMinutes = 100m
+        };
+
+        var breached = batch.RecordTorExposure(30m, VvmStage.Stage2_Usable);
+
+        breached.Should().BeTrue();
+        batch.Status.Should().Be(BatchStatus.OnHold);
+        batch.AccumulatedTorMinutes.Should().Be(130m);
     }
 }

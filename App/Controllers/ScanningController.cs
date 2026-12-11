@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using PharmaWms.Application.Common.Interfaces;
 using PharmaWms.Application.DTOs;
 using PharmaWms.Application.Services.Scanning;
+using PharmaWms.Domain.Enums;
 
 namespace PharmaWms.Api.Controllers;
 
@@ -58,6 +59,12 @@ public sealed class ScanningController : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(req.Code))
             return BadRequest(new { message = "Scan code is required." });
+
+        if (req.Action is ScanAction.Putaway or ScanAction.CycleCount &&
+            !User.IsInRole("WarehouseOperator") && !User.IsInRole("WarehouseManager") && !User.IsInRole("Admin"))
+        {
+            return Forbid();
+        }
 
         var result = await _scanningService.ProcessScanAsync(req, _currentUser.Username, ct);
         if (!result.Matched)

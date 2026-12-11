@@ -1,3 +1,4 @@
+using PharmaWms.Application.Common.Exceptions;
 using PharmaWms.Domain.Common;
 using PharmaWms.Domain.Enums;
 
@@ -19,6 +20,8 @@ public class Material : AuditableEntity
     public bool IsActive { get; set; } = true;
     public string? Barcode { get; set; } // GTIN / EAN-13 / UPC
     public string? SapMaterialNumber { get; set; }
+    public decimal UnitsPerCase { get; set; } = 24m;
+    public decimal UnitsPerInnerPack { get; set; } = 6m;
 
     public ICollection<BatchLot> Batches { get; set; } = new List<BatchLot>();
 }
@@ -121,8 +124,82 @@ public class BatchLot : AuditableEntity
     public Guid? LastESignatureId { get; set; }
     public string? Barcode { get; set; } // GS1-128 / QR
     public string? RfidEpc { get; set; } // EPC-96 RFID tag
+    public decimal Mrp { get; set; } = 100m;
+    public Guid? ClientTenantId { get; set; }
+    public ClientTenant? ClientTenant { get; set; }
+    public VvmStage VvmStage { get; set; } = VvmStage.Stage1_Good;
+    public decimal MaxTorMinutes { get; set; } = 720m; // 12h default cumulative thaw/out-of-fridge limit
+    public decimal AccumulatedTorMinutes { get; set; }
 
     public ICollection<InventoryMovement> Movements { get; set; } = new List<InventoryMovement>();
+
+    public bool RecordTorExposure(decimal minutes, VvmStage? updatedVvmStage = null)
+    {
+        AccumulatedTorMinutes += Math.Max(0m, minutes);
+        if (updatedVvmStage.HasValue && updatedVvmStage.Value > VvmStage)
+            VvmStage = updatedVvmStage.Value;
+
+        var breached = AccumulatedTorMinutes >= MaxTorMinutes ||
+                       VvmStage >= VvmStage.Stage3_DiscardPoint;
+        if (breached && Status == BatchStatus.Approved)
+        {
+            Status = BatchStatus.OnHold;
+            QaDispositionNotes = $"Auto-held: TOR {AccumulatedTorMinutes:0.#}/{MaxTorMinutes:0.#} min, VVM {VvmStage}";
+        }
+        return breached;
+    }
+
+    public void Allocate(decimal quantity)
+    {
+        if (quantity <= 0)
+            throw new DomainException("Allocation quantity must be positive.", "INVALID_QUANTITY");
+        if (Status != BatchStatus.Approved)
+            throw new DomainException($"Batch {BatchNumber} is {Status} and cannot be allocated.", "BATCH_NOT_APPROVED");
+        if (ExpiryDateUtc <= DateTime.UtcNow)
+            throw new DomainException($"Batch {BatchNumber} is expired.", "BATCH_EXPIRED");
+        if (AvailableQuantity < quantity)
+            throw new DomainException($"Insufficient available quantity in {BatchNumber}.", "INSUFFICIENT_QUANTITY");
+
+        AvailableQuantity -= quantity;
+        ReservedQuantity += quantity;
+    }
+
+    public void ConsumeReserved(decimal quantity)
+    {
+        if (quantity <= 0)
+            throw new DomainException("Issued quantity must be positive.", "INVALID_QUANTITY");
+        if (Status != BatchStatus.Approved)
+            throw new DomainException($"Batch {BatchNumber} is {Status} and cannot be issued.", "BATCH_NOT_APPROVED");
+        if (ReservedQuantity < quantity)
+            throw new DomainException($"Reserved quantity in {BatchNumber} is less than {quantity}.", "INSUFFICIENT_RESERVED");
+
+        ReservedQuantity -= quantity;
+        if (AvailableQuantity <= 0 && ReservedQuantity <= 0)
+            Status = BatchStatus.Exhausted;
+    }
+
+    public void ApplyQaDisposition(DispositionAction action, string notes, Guid eSignatureId)
+    {
+        var targetStatus = action switch
+        {
+            DispositionAction.ReleaseToApproved => BatchStatus.Approved,
+            DispositionAction.PlaceOnHold => BatchStatus.OnHold,
+            DispositionAction.Reject => BatchStatus.Rejected,
+            _ => throw new DomainException("Unsupported disposition action.")
+        };
+
+        if (targetStatus == BatchStatus.Approved)
+        {
+            if (Status is BatchStatus.Rejected or BatchStatus.Exhausted or BatchStatus.Expired)
+                throw new DomainException($"Cannot release batch {BatchNumber} from {Status} to Approved.", "INVALID_STATUS_TRANSITION");
+            if (ExpiryDateUtc <= DateTime.UtcNow)
+                throw new DomainException($"Cannot release expired batch {BatchNumber} (expired {ExpiryDateUtc:yyyy-MM-dd}).", "BATCH_EXPIRED");
+        }
+
+        Status = targetStatus;
+        QaDispositionNotes = notes.Trim();
+        LastESignatureId = eSignatureId;
+    }
 }
 
 public class InventoryMovement : BaseEntity
@@ -247,12 +324,26 @@ public class Shipment : AuditableEntity
 
     public ICollection<ShipmentLine> Lines { get; set; } = new List<ShipmentLine>();
 
-    public void MarkDispatched(string? trackingNumber)
+    public void MarkDispatched(string? trackingNumber, IReadOnlySet<Guid>? recalledBatchIds = null)
     {
+        if (Status != ShipmentStatus.Packing && Status != ShipmentStatus.Draft)
+            throw new DomainException($"Shipment {ShipmentNumber} cannot be dispatched from {Status}.", "INVALID_SHIPMENT_STATUS");
+
+        foreach (var line in Lines)
+        {
+            var batch = line.BatchLot ?? throw new DomainException("Shipment line is missing batch lot.", "MISSING_BATCH");
+            if (batch.Status != BatchStatus.Approved)
+                throw new DomainException($"Cannot dispatch batch {batch.BatchNumber}: status is {batch.Status}.", "DISPATCH_BLOCKED");
+            if (batch.StorageBin?.IsLocked == true)
+                throw new DomainException($"Cannot dispatch batch {batch.BatchNumber}: storage bin {batch.StorageBin.BinCode} is locked.", "DISPATCH_BLOCKED");
+            if (recalledBatchIds != null && recalledBatchIds.Contains(batch.Id))
+                throw new DomainException($"Cannot dispatch batch {batch.BatchNumber}: batch is under active recall.", "DISPATCH_BLOCKED");
+        }
+
         Status = ShipmentStatus.Dispatched;
         DispatchedAtUtc = DateTime.UtcNow;
         TrackingNumber = string.IsNullOrWhiteSpace(trackingNumber)
-            ? $"TRK-{Random.Shared.Next(10000000, 99999999)}"
+            ? null
             : trackingNumber.Trim();
     }
 }
@@ -275,6 +366,7 @@ public class ReturnOrder : AuditableEntity
     public string? OriginalOrderRef { get; set; }
     public ReturnCondition Condition { get; set; } = ReturnCondition.Good;
     public ReturnStatus Status { get; set; } = ReturnStatus.Received;
+    public ReturnGrade Grade { get; set; } = ReturnGrade.Ungraded;
     public string Reason { get; set; } = string.Empty;
     public string? SapReturnDocNumber { get; set; }
     public DateTime ReceivedAtUtc { get; set; } = DateTime.UtcNow;
@@ -311,4 +403,157 @@ public class SapSyncLog : AuditableEntity
     public string? ErrorMessage { get; set; }
     public int RetryCount { get; set; }
     public DateTime? SyncedAtUtc { get; set; }
+}
+
+public class ClientTenant : AuditableEntity
+{
+    public string ClientCode { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public AllocationPolicy AllocationPolicy { get; set; } = AllocationPolicy.Fefo;
+    public int MinShelfLifeDays { get; set; } = 30;
+    public decimal StorageRatePerKgDay { get; set; } = 0.50m;
+    public decimal PickRatePerUnit { get; set; } = 1.25m;
+    public bool IsActive { get; set; } = true;
+
+    public ICollection<ClientActivityCharge> ActivityCharges { get; set; } = new List<ClientActivityCharge>();
+}
+
+public class ClientActivityCharge : AuditableEntity
+{
+    public Guid ClientTenantId { get; set; }
+    public ClientTenant ClientTenant { get; set; } = null!;
+    public BillableActivityType ActivityType { get; set; }
+    public string ReferenceNumber { get; set; } = string.Empty;
+    public decimal Quantity { get; set; }
+    public decimal UnitRate { get; set; }
+    public decimal TotalAmount { get; set; }
+    public DateTime RecordedAtUtc { get; set; } = DateTime.UtcNow;
+    public string? Notes { get; set; }
+}
+
+public class WavePlan : AuditableEntity
+{
+    public string WaveNumber { get; set; } = string.Empty;
+    public SalesChannelType Channel { get; set; } = SalesChannelType.B2B;
+    public string? RouteOrBeatCode { get; set; }
+    public int SlaPriority { get; set; } = 1; // 1 = Urgent, 2 = Standard
+    public DateTime CutOffUtc { get; set; }
+    public WaveStatus Status { get; set; } = WaveStatus.Planned;
+    public int OrderCount { get; set; }
+    public string? Notes { get; set; }
+
+    public void Release()
+    {
+        if (Status == WaveStatus.Planned)
+            Status = WaveStatus.Released;
+    }
+}
+
+public class ChannelReservation : AuditableEntity
+{
+    public SalesChannelType Channel { get; set; }
+    public Guid MaterialId { get; set; }
+    public Material Material { get; set; } = null!;
+    public decimal ReservedQuantity { get; set; }
+    public int PriorityOrder { get; set; } = 1;
+    public DateTime CutOffUtc { get; set; }
+}
+
+public class ReplenishmentTask : AuditableEntity
+{
+    public string TaskNumber { get; set; } = string.Empty;
+    public Guid MaterialId { get; set; }
+    public Material Material { get; set; } = null!;
+    public string FromZoneOrBin { get; set; } = string.Empty;
+    public string ToPickFaceOrLine { get; set; } = string.Empty;
+    public decimal RequestedQuantity { get; set; }
+    public string TriggerSource { get; set; } = "ForwardPickFace"; // ForwardPickFace or ProductionKanban
+    public ReplenishmentStatus Status { get; set; } = ReplenishmentStatus.Pending;
+    public DateTime? CompletedAtUtc { get; set; }
+
+    public void MarkCompleted()
+    {
+        Status = ReplenishmentStatus.Completed;
+        CompletedAtUtc = DateTime.UtcNow;
+    }
+}
+
+public class SerializedUnit : AuditableEntity
+{
+    public string Sgtin { get; set; } = string.Empty;
+    public Guid BatchLotId { get; set; }
+    public BatchLot BatchLot { get; set; } = null!;
+    public SerializationLevel Level { get; set; } = SerializationLevel.Unit;
+    public SerialStatus Status { get; set; } = SerialStatus.Active;
+    public Guid? ParentSerialId { get; set; }
+    public SerializedUnit? ParentSerial { get; set; }
+    public ICollection<SerializedUnit> Children { get; set; } = new List<SerializedUnit>();
+}
+
+public class BatchRecall : AuditableEntity
+{
+    public string RecallNumber { get; set; } = string.Empty;
+    public Guid BatchLotId { get; set; }
+    public BatchLot BatchLot { get; set; } = null!;
+    public RecallClass ClassLevel { get; set; } = RecallClass.ClassI;
+    public string Reason { get; set; } = string.Empty;
+    public string AffectedCustomersJson { get; set; } = "[]";
+    public int CancelledPickOrdersCount { get; set; }
+    public decimal UnitsFrozen { get; set; }
+    public DateTime InitiatedAtUtc { get; set; } = DateTime.UtcNow;
+    public string InitiatedBy { get; set; } = string.Empty;
+}
+
+public class ControlledSubstanceLog : BaseEntity
+{
+    public Guid BatchLotId { get; set; }
+    public BatchLot BatchLot { get; set; } = null!;
+    public string ActionType { get; set; } = string.Empty;
+    public decimal Quantity { get; set; }
+    public string PrimaryOperator { get; set; } = string.Empty;
+    public string WitnessUsername { get; set; } = string.Empty;
+    public Guid WitnessSignatureId { get; set; }
+    public string Reason { get; set; } = string.Empty;
+    public DateTime RecordedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+public class VaccineKitBundle : AuditableEntity
+{
+    public string KitNumber { get; set; } = string.Empty;
+    public Guid VaccineBatchId { get; set; }
+    public BatchLot VaccineBatch { get; set; } = null!;
+    public Guid DiluentBatchId { get; set; }
+    public BatchLot DiluentBatch { get; set; } = null!;
+    public int DosesPerKit { get; set; } = 10;
+    public int KitsAssembled { get; set; }
+    public DateTime AssembledAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+public class DeviationCapa : AuditableEntity
+{
+    public string CapaNumber { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public string SourceType { get; set; } = "ExcursionAlert";
+    public string? SourceId { get; set; }
+    public Guid? BatchLotId { get; set; }
+    public BatchLot? BatchLot { get; set; }
+    public string Description { get; set; } = string.Empty;
+    public string? RootCause { get; set; }
+    public string? CorrectiveAction { get; set; }
+    public string? PreventiveAction { get; set; }
+    public CapaStatus Status { get; set; } = CapaStatus.Open;
+    public string? ClosedBy { get; set; }
+    public DateTime? ClosedAtUtc { get; set; }
+    public Guid? ClosureSignatureId { get; set; }
+
+    public void Close(string rootCause, string correctiveAction, string preventiveAction, string closedBy, Guid signatureId)
+    {
+        RootCause = rootCause;
+        CorrectiveAction = correctiveAction;
+        PreventiveAction = preventiveAction;
+        ClosedBy = closedBy;
+        ClosedAtUtc = DateTime.UtcNow;
+        ClosureSignatureId = signatureId;
+        Status = CapaStatus.Closed;
+    }
 }

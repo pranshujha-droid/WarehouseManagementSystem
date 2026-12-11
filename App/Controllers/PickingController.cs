@@ -136,14 +136,14 @@ public sealed class PickingController : ControllerBase
 
         foreach (var line in order.Lines)
         {
-            if (line.AllocatedBatchId is null) continue;
-            var batch = await _db.BatchLots.FirstOrDefaultAsync(b => b.Id == line.AllocatedBatchId, ct);
-            if (batch is null) continue;
+            if (line.AllocatedBatchId is null)
+                throw new DomainException($"Pick order line {line.Id} has no allocated batch.", "MISSING_BATCH");
+
+            var batch = await _db.BatchLots.FirstOrDefaultAsync(b => b.Id == line.AllocatedBatchId, ct)
+                ?? throw new NotFoundDomainException(nameof(BatchLot), line.AllocatedBatchId.Value);
 
             line.PickedQuantity = line.RequestedQuantity;
-            batch.ReservedQuantity = Math.Max(0, batch.ReservedQuantity - line.RequestedQuantity);
-            if (batch.AvailableQuantity <= 0 && batch.ReservedQuantity <= 0)
-                batch.Status = BatchStatus.Exhausted;
+            batch.ConsumeReserved(line.RequestedQuantity);
 
             _db.InventoryMovements.Add(new InventoryMovement
             {

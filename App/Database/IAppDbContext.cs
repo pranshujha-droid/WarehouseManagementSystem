@@ -27,6 +27,16 @@ public interface IAppDbContext
     DbSet<ReturnOrder> ReturnOrders { get; }
     DbSet<ReturnOrderLine> ReturnOrderLines { get; }
     DbSet<SapSyncLog> SapSyncLogs { get; }
+    DbSet<ClientTenant> ClientTenants { get; }
+    DbSet<ClientActivityCharge> ClientActivityCharges { get; }
+    DbSet<WavePlan> WavePlans { get; }
+    DbSet<ChannelReservation> ChannelReservations { get; }
+    DbSet<ReplenishmentTask> ReplenishmentTasks { get; }
+    DbSet<SerializedUnit> SerializedUnits { get; }
+    DbSet<BatchRecall> BatchRecalls { get; }
+    DbSet<ControlledSubstanceLog> ControlledSubstanceLogs { get; }
+    DbSet<VaccineKitBundle> VaccineKitBundles { get; }
+    DbSet<DeviationCapa> DeviationCapas { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

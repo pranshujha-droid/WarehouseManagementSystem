@@ -151,49 +151,47 @@ public sealed class BatchesController : ControllerBase
         if (!_hasher.Verify(req.ESignature.Password, user.PasswordHash))
             throw new UnauthorizedDomainException("Electronic signature password verification failed.");
 
-        var batch = await _db.BatchLots.FirstOrDefaultAsync(b => b.Id == id, ct)
+        var batch = await _db.BatchLots
+            .Include(b => b.Material)
+            .Include(b => b.StorageBin)
+            .FirstOrDefaultAsync(b => b.Id == id, ct)
             ?? throw new NotFoundDomainException(nameof(BatchLot), id);
 
-        var newStatus = req.Action switch
-        {
-            DispositionAction.ReleaseToApproved => BatchStatus.Approved,
-            DispositionAction.PlaceOnHold => BatchStatus.OnHold,
-            DispositionAction.Reject => BatchStatus.Rejected,
-            _ => throw new DomainException("Unsupported disposition action.")
-        };
-
-        var eSign = new ESignatureRecord
-        {
-            UserId = user.Id,
-            SignerUsername = user.Username,
-            SignerFullName = user.FullName,
-            SignerRole = user.Role.ToString(),
-            ActionName = $"QA_{req.Action}",
-            EntityName = nameof(BatchLot),
-            EntityId = batch.Id,
-            Reason = req.ESignature.Reason.Trim(),
-            Meaning = req.ESignature.Meaning,
-            IpAddress = _currentUser.IpAddress
-        };
+        var eSign = ESignatureRecord.Create(
+            user,
+            $"QA_{req.Action}",
+            nameof(BatchLot),
+            batch.Id,
+            req.ESignature.Meaning,
+            req.ESignature.Reason,
+            _currentUser.IpAddress);
         _db.ESignatures.Add(eSign);
+
+        batch.ApplyQaDisposition(req.Action, req.Notes, eSign.Id);
 
         var fromBinId = batch.StorageBinId;
         if (req.TargetBinId.HasValue)
         {
-            batch.StorageBinId = req.TargetBinId.Value;
+            var targetBin = await _db.StorageBins.Include(b => b.Zone).FirstOrDefaultAsync(b => b.Id == req.TargetBinId.Value, ct)
+                ?? throw new NotFoundDomainException(nameof(StorageBin), req.TargetBinId.Value);
+            if (targetBin.IsLocked || !targetBin.HasCapacityFor(batch.AvailableQuantity))
+                throw new DomainException($"Target bin {targetBin.BinCode} is locked or lacks capacity.", "INVALID_TARGET_BIN");
+            batch.StorageBin?.ReleaseLoad(batch.AvailableQuantity);
+            targetBin.AllocateLoad(batch.AvailableQuantity);
+            batch.StorageBinId = targetBin.Id;
         }
-        else if (newStatus == BatchStatus.Approved)
+        else if (batch.Status == BatchStatus.Approved)
         {
             var approvedBin = await _db.StorageBins
                 .Include(b => b.Zone)
-                .FirstOrDefaultAsync(b => b.Zone.ZoneType == ZoneType.ApprovedStorage, ct);
+                .FirstOrDefaultAsync(b => b.Zone.ZoneType == ZoneType.ApprovedStorage && !b.IsLocked, ct);
             if (approvedBin is not null)
+            {
+                batch.StorageBin?.ReleaseLoad(batch.AvailableQuantity);
+                approvedBin.AllocateLoad(batch.AvailableQuantity);
                 batch.StorageBinId = approvedBin.Id;
+            }
         }
-
-        batch.Status = newStatus;
-        batch.QaDispositionNotes = req.Notes.Trim();
-        batch.LastESignatureId = eSign.Id;
 
         if (batch.StorageBinId != fromBinId)
         {
@@ -207,7 +205,7 @@ public sealed class BatchesController : ControllerBase
                 UnitOfMeasure = batch.UnitOfMeasure,
                 ReferenceNumber = $"QA-{eSign.Id.ToString()[..8]}",
                 PerformedBy = user.Username,
-                Notes = $"QA Disposition: {newStatus}"
+                Notes = $"QA Disposition: {batch.Status}"
             });
         }
 

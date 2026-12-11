@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Pgvector;
+using PharmaWms.Application.Common.Exceptions;
 using PharmaWms.Application.Common.Interfaces;
 using PharmaWms.Domain.Entities;
 
@@ -34,6 +35,36 @@ public class PharmaWmsDbContext : DbContext, IAppDbContext
     public DbSet<ReturnOrder> ReturnOrders => Set<ReturnOrder>();
     public DbSet<ReturnOrderLine> ReturnOrderLines => Set<ReturnOrderLine>();
     public DbSet<SapSyncLog> SapSyncLogs => Set<SapSyncLog>();
+    public DbSet<ClientTenant> ClientTenants => Set<ClientTenant>();
+    public DbSet<ClientActivityCharge> ClientActivityCharges => Set<ClientActivityCharge>();
+    public DbSet<WavePlan> WavePlans => Set<WavePlan>();
+    public DbSet<ChannelReservation> ChannelReservations => Set<ChannelReservation>();
+    public DbSet<ReplenishmentTask> ReplenishmentTasks => Set<ReplenishmentTask>();
+    public DbSet<SerializedUnit> SerializedUnits => Set<SerializedUnit>();
+    public DbSet<BatchRecall> BatchRecalls => Set<BatchRecall>();
+    public DbSet<ControlledSubstanceLog> ControlledSubstanceLogs => Set<ControlledSubstanceLog>();
+    public DbSet<VaccineKitBundle> VaccineKitBundles => Set<VaccineKitBundle>();
+    public DbSet<DeviationCapa> DeviationCapas => Set<DeviationCapa>();
+
+    public override int SaveChanges()
+    {
+        EnforceAuditImmutability();
+        return base.SaveChanges();
+    }
+
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        EnforceAuditImmutability();
+        return base.SaveChangesAsync(cancellationToken);
+    }
+
+    private void EnforceAuditImmutability()
+    {
+        var tampered = ChangeTracker.Entries<AuditLog>()
+            .Any(e => e.State is EntityState.Modified or EntityState.Deleted);
+        if (tampered)
+            throw new DomainException("AuditLog is append-only and cannot be modified or deleted (21 CFR Part 11.10(e)).", "AUDIT_IMMUTABLE");
+    }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -112,8 +143,8 @@ public class PharmaWmsDbContext : DbContext, IAppDbContext
             e.HasIndex(x => new { x.MaterialId, x.Status, x.ExpiryDateUtc });
             e.Property(x => x.BatchNumber).HasMaxLength(64).IsRequired();
             e.Property(x => x.InitialQuantity).HasPrecision(18, 4);
-            e.Property(x => x.AvailableQuantity).HasPrecision(18, 4);
-            e.Property(x => x.ReservedQuantity).HasPrecision(18, 4);
+            e.Property(x => x.AvailableQuantity).HasPrecision(18, 4).IsConcurrencyToken();
+            e.Property(x => x.ReservedQuantity).HasPrecision(18, 4).IsConcurrencyToken();
             e.HasOne(x => x.Material).WithMany(m => m.Batches).HasForeignKey(x => x.MaterialId);
             e.HasOne(x => x.StorageBin).WithMany(b => b.Batches).HasForeignKey(x => x.StorageBinId);
         });
@@ -215,6 +246,90 @@ public class PharmaWmsDbContext : DbContext, IAppDbContext
             e.HasIndex(x => x.CreatedAtUtc);
             e.HasIndex(x => x.Status);
             e.HasIndex(x => x.SapDocumentNumber);
+        });
+
+        modelBuilder.Entity<Material>(m =>
+        {
+            m.Property(x => x.UnitsPerCase).HasPrecision(18, 2);
+            m.Property(x => x.UnitsPerInnerPack).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<BatchLot>(b =>
+        {
+            b.Property(x => x.Mrp).HasPrecision(18, 2);
+            b.HasOne(x => x.ClientTenant).WithMany().HasForeignKey(x => x.ClientTenantId);
+        });
+
+        modelBuilder.Entity<ClientTenant>(e =>
+        {
+            e.HasIndex(x => x.ClientCode).IsUnique();
+            e.Property(x => x.StorageRatePerKgDay).HasPrecision(18, 4);
+            e.Property(x => x.PickRatePerUnit).HasPrecision(18, 4);
+        });
+
+        modelBuilder.Entity<ClientActivityCharge>(e =>
+        {
+            e.Property(x => x.Quantity).HasPrecision(18, 4);
+            e.Property(x => x.UnitRate).HasPrecision(18, 4);
+            e.Property(x => x.TotalAmount).HasPrecision(18, 2);
+            e.HasOne(x => x.ClientTenant).WithMany(c => c.ActivityCharges).HasForeignKey(x => x.ClientTenantId);
+        });
+
+        modelBuilder.Entity<WavePlan>(e =>
+        {
+            e.HasIndex(x => x.WaveNumber).IsUnique();
+        });
+
+        modelBuilder.Entity<ChannelReservation>(e =>
+        {
+            e.Property(x => x.ReservedQuantity).HasPrecision(18, 4);
+            e.HasOne(x => x.Material).WithMany().HasForeignKey(x => x.MaterialId);
+        });
+
+        modelBuilder.Entity<ReplenishmentTask>(e =>
+        {
+            e.HasIndex(x => x.TaskNumber).IsUnique();
+            e.Property(x => x.RequestedQuantity).HasPrecision(18, 4);
+            e.HasOne(x => x.Material).WithMany().HasForeignKey(x => x.MaterialId);
+        });
+
+        modelBuilder.Entity<BatchLot>(b =>
+        {
+            b.Property(x => x.MaxTorMinutes).HasPrecision(18, 2);
+            b.Property(x => x.AccumulatedTorMinutes).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<SerializedUnit>(e =>
+        {
+            e.HasIndex(x => x.Sgtin).IsUnique();
+            e.HasOne(x => x.BatchLot).WithMany().HasForeignKey(x => x.BatchLotId);
+            e.HasOne(x => x.ParentSerial).WithMany(p => p.Children).HasForeignKey(x => x.ParentSerialId);
+        });
+
+        modelBuilder.Entity<BatchRecall>(e =>
+        {
+            e.HasIndex(x => x.RecallNumber).IsUnique();
+            e.Property(x => x.UnitsFrozen).HasPrecision(18, 4);
+            e.HasOne(x => x.BatchLot).WithMany().HasForeignKey(x => x.BatchLotId);
+        });
+
+        modelBuilder.Entity<ControlledSubstanceLog>(e =>
+        {
+            e.Property(x => x.Quantity).HasPrecision(18, 4);
+            e.HasOne(x => x.BatchLot).WithMany().HasForeignKey(x => x.BatchLotId);
+        });
+
+        modelBuilder.Entity<VaccineKitBundle>(e =>
+        {
+            e.HasIndex(x => x.KitNumber).IsUnique();
+            e.HasOne(x => x.VaccineBatch).WithMany().HasForeignKey(x => x.VaccineBatchId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.DiluentBatch).WithMany().HasForeignKey(x => x.DiluentBatchId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<DeviationCapa>(e =>
+        {
+            e.HasIndex(x => x.CapaNumber).IsUnique();
+            e.HasOne(x => x.BatchLot).WithMany().HasForeignKey(x => x.BatchLotId);
         });
     }
 }

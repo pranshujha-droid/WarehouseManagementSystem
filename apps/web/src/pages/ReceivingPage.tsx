@@ -22,11 +22,16 @@ interface GrnDto {
 
 export function ReceivingPage() {
   const qc = useQueryClient();
-  const [supplierName, setSupplierName] = useState('ChemSource Pharma Ltd');
-  const [poNumber, setPoNumber] = useState('PO-2026-881');
+  const [supplierName, setSupplierName] = useState('');
+  const [poNumber, setPoNumber] = useState('');
   const [materialId, setMaterialId] = useState('');
-  const [supplierLot, setSupplierLot] = useState('SUP-LOT-2026');
-  const [qty, setQty] = useState('250');
+  const [supplierLot, setSupplierLot] = useState('');
+  const [qty, setQty] = useState('');
+  const [manufacturedDate, setManufacturedDate] = useState('');
+  const [expiryDate, setExpiryDate] = useState('');
+  const [coaUrl, setCoaUrl] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
   const { data: materials } = useQuery({
@@ -41,35 +46,45 @@ export function ReceivingPage() {
 
   const handleReceive = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setMsg(null);
+    setError(null);
     const chosenMatId = materialId || materials?.[0]?.id;
     if (!chosenMatId) return;
+    if (!manufacturedDate || !expiryDate) {
+      setError('Manufactured date and expiry date are required.');
+      return;
+    }
 
-    const now = new Date();
-    const exp = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
+    setSubmitting(true);
+    try {
+      await apiFetch('/api/receiving/grns', {
+        method: 'POST',
+        body: JSON.stringify({
+          supplierName,
+          purchaseOrderNumber: poNumber,
+          lines: [
+            {
+              materialId: chosenMatId,
+              supplierLotNumber: supplierLot,
+              receivedQuantity: Number(qty),
+              manufacturedDateUtc: new Date(manufacturedDate).toISOString(),
+              expiryDateUtc: new Date(expiryDate).toISOString(),
+              coaDocumentUrl: coaUrl.trim() || null
+            }
+          ]
+        })
+      });
 
-    await apiFetch('/api/receiving/grns', {
-      method: 'POST',
-      body: JSON.stringify({
-        supplierName,
-        purchaseOrderNumber: poNumber,
-        lines: [
-          {
-            materialId: chosenMatId,
-            supplierLotNumber: supplierLot,
-            receivedQuantity: Number(qty),
-            manufacturedDateUtc: now.toISOString(),
-            expiryDateUtc: exp.toISOString(),
-            coaDocumentUrl: 'COA-UPLOADED'
-          }
-        ]
-      })
-    });
-
-    setMsg('GRN received into Quarantine Zone (Z-QRN).');
-    qc.invalidateQueries({ queryKey: ['grns'] });
-    qc.invalidateQueries({ queryKey: ['batches'] });
-    qc.invalidateQueries({ queryKey: ['dashboard-summary'] });
+      setMsg('GRN received into Quarantine Zone (Z-QRN).');
+      qc.invalidateQueries({ queryKey: ['grns'] });
+      qc.invalidateQueries({ queryKey: ['batches'] });
+      qc.invalidateQueries({ queryKey: ['dashboard-summary'] });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to receive GRN');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -78,8 +93,9 @@ export function ReceivingPage() {
 
       <form onSubmit={handleReceive} className="bg-white rounded-xl border p-5 shadow-sm space-y-4">
         <h2 className="font-semibold text-slate-900">Log Incoming Material (Auto-Quarantine)</h2>
+        {error && <div className="p-2.5 text-xs rounded bg-rose-50 text-rose-700 border border-rose-200">{error}</div>}
         {msg && <div className="p-2.5 text-xs rounded bg-emerald-50 text-emerald-700 border border-emerald-200">{msg}</div>}
-        <div className="grid md:grid-cols-5 gap-3">
+        <div className="grid md:grid-cols-4 gap-3">
           <input
             value={supplierName}
             onChange={(e) => setSupplierName(e.target.value)}
@@ -114,15 +130,42 @@ export function ReceivingPage() {
           />
           <input
             type="number"
+            step="0.01"
+            min="0.01"
             value={qty}
             onChange={(e) => setQty(e.target.value)}
             placeholder="Qty"
             className="border rounded-lg px-3 py-2 text-sm"
             required
           />
+          <input
+            type="date"
+            value={manufacturedDate}
+            onChange={(e) => setManufacturedDate(e.target.value)}
+            title="Manufactured Date"
+            className="border rounded-lg px-3 py-2 text-sm"
+            required
+          />
+          <input
+            type="date"
+            value={expiryDate}
+            onChange={(e) => setExpiryDate(e.target.value)}
+            title="Expiry Date"
+            className="border rounded-lg px-3 py-2 text-sm"
+            required
+          />
+          <input
+            value={coaUrl}
+            onChange={(e) => setCoaUrl(e.target.value)}
+            placeholder="COA Reference / URL"
+            className="border rounded-lg px-3 py-2 text-sm"
+          />
         </div>
-        <button className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium">
-          Receive into Quarantine
+        <button
+          disabled={submitting}
+          className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium disabled:opacity-50"
+        >
+          {submitting ? 'Receiving...' : 'Receive into Quarantine'}
         </button>
       </form>
 

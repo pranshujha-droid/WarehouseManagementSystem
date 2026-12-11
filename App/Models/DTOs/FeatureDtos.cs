@@ -58,4 +58,5 @@ public sealed record DispositionReturnRequest(
     ReturnStatus TargetStatus,
     Guid? RestockBinId,
     string? Notes = null,
-    bool SyncToSap = true);
+    bool SyncToSap = true,
+    ESignatureVerificationDto? ESignature = null);

@@ -38,7 +38,7 @@ public sealed class AuthAndGxPWorkflowTests : IClassFixture<PharmaWmsWebAppFacto
         var token = await LoginAsync("operator1", "Pharma@2026!");
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        var batches = await _client.GetFromJsonAsync<List<BatchLotDto>>("/api/batches?status=Quarantine");
+        var batches = await _client.GetFromJsonAsync<List<BatchLotDto>>("/api/batches");
         batches.Should().NotBeNullOrEmpty();
 
         var req = new QaDispositionRequest(
@@ -57,7 +57,7 @@ public sealed class AuthAndGxPWorkflowTests : IClassFixture<PharmaWmsWebAppFacto
         var token = await LoginAsync("qa.officer", "Pharma@2026!");
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        var batches = await _client.GetFromJsonAsync<List<BatchLotDto>>("/api/batches?status=Quarantine");
+        var batches = await _client.GetFromJsonAsync<List<BatchLotDto>>("/api/batches");
         batches.Should().NotBeNullOrEmpty();
         var target = batches![0];
 

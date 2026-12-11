@@ -18,17 +18,20 @@ public sealed class ShippingReturnsController : ControllerBase
     private readonly ICurrentUserService _currentUser;
     private readonly IInventoryRealtimeNotifier _notifier;
     private readonly ISapSyncService _sapSync;
+    private readonly IPasswordHasher _hasher;
 
     public ShippingReturnsController(
         IAppDbContext db,
         ICurrentUserService currentUser,
         IInventoryRealtimeNotifier notifier,
-        ISapSyncService sapSync)
+        ISapSyncService sapSync,
+        IPasswordHasher hasher)
     {
         _db = db;
         _currentUser = currentUser;
         _notifier = notifier;
         _sapSync = sapSync;
+        _hasher = hasher;
     }
 
     [HttpGet("shipments")]
@@ -94,14 +97,7 @@ public sealed class ShippingReturnsController : ControllerBase
                 .FirstOrDefaultAsync(b => b.Id == lineReq.BatchLotId, ct)
                 ?? throw new NotFoundDomainException(nameof(BatchLot), lineReq.BatchLotId);
 
-            if (batch.Status != BatchStatus.Approved)
-                throw new DomainException($"Batch {batch.BatchNumber} is {batch.Status} and cannot be shipped.", "BATCH_NOT_APPROVED");
-
-            if (batch.AvailableQuantity < lineReq.Quantity)
-                throw new DomainException($"Insufficient available quantity in {batch.BatchNumber}.", "INSUFFICIENT_QUANTITY");
-
-            batch.AvailableQuantity -= lineReq.Quantity;
-            batch.ReservedQuantity += lineReq.Quantity;
+            batch.Allocate(lineReq.Quantity);
 
             shipment.Lines.Add(new ShipmentLine
             {
@@ -136,20 +132,36 @@ public sealed class ShippingReturnsController : ControllerBase
         if (shipment.Status == ShipmentStatus.Dispatched)
             throw new DomainException("Shipment is already dispatched.", "ALREADY_DISPATCHED");
 
-        shipment.MarkDispatched(req.TrackingNumber);
+        var batchIds = shipment.Lines.Select(l => l.BatchLotId).Distinct().ToList();
+        var recalledIds = (await _db.BatchRecalls
+            .AsNoTracking()
+            .Where(r => batchIds.Contains(r.BatchLotId))
+            .Select(r => r.BatchLotId)
+            .ToListAsync(ct)).ToHashSet();
+
+        try
+        {
+            shipment.MarkDispatched(req.TrackingNumber, recalledIds);
+        }
+        catch (DomainException ex) when (ex.Code == "DISPATCH_BLOCKED")
+        {
+            _db.AuditLogs.Add(new AuditLog
+            {
+                Username = _currentUser.Username,
+                Action = AuditAction.Update,
+                EntityName = nameof(Shipment),
+                EntityId = shipment.Id.ToString(),
+                Reason = $"Blocked dispatch of {shipment.ShipmentNumber}: {ex.Message}"
+            });
+            await _db.SaveChangesAsync(ct);
+            return Conflict(new { error = ex.Code, message = ex.Message });
+        }
 
         foreach (var line in shipment.Lines)
         {
             var batch = line.BatchLot;
-            batch.ReservedQuantity = Math.Max(0m, batch.ReservedQuantity - line.Quantity);
-            if (batch.StorageBin != null)
-            {
-                batch.StorageBin.CurrentLoadKg = Math.Max(0m, batch.StorageBin.CurrentLoadKg - line.Quantity);
-            }
-            if (batch.AvailableQuantity == 0 && batch.ReservedQuantity == 0)
-            {
-                batch.Status = BatchStatus.Exhausted;
-            }
+            batch.ConsumeReserved(line.Quantity);
+            batch.StorageBin?.ReleaseLoad(line.Quantity);
 
             _db.InventoryMovements.Add(new InventoryMovement
             {
@@ -270,12 +282,19 @@ public sealed class ShippingReturnsController : ControllerBase
 
         foreach (var lineReq in req.Lines)
         {
+            if (lineReq.Quantity <= 0)
+                throw new DomainException("Return quantity must be positive.", "INVALID_QUANTITY");
+
             var material = await _db.Materials.FindAsync([lineReq.MaterialId], ct)
                 ?? throw new NotFoundDomainException(nameof(Material), lineReq.MaterialId);
 
+            var originalBatch = lineReq.BatchLotId.HasValue
+                ? await _db.BatchLots.AsNoTracking().FirstOrDefaultAsync(b => b.Id == lineReq.BatchLotId.Value, ct)
+                : null;
+
             // GxP: Customer returns must enter Quarantine batch until QA inspection
             var retBatchNumber = string.IsNullOrWhiteSpace(lineReq.ReturnedBatchNumber)
-                ? $"RET-{DateTime.UtcNow:yyMMdd}-{Random.Shared.Next(100, 999)}"
+                ? $"RET-{DateTime.UtcNow:yyMMdd}-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}"
                 : $"{lineReq.ReturnedBatchNumber.Trim()}-RMA";
 
             var quarantineBatch = new BatchLot
@@ -287,8 +306,8 @@ public sealed class ShippingReturnsController : ControllerBase
                 AvailableQuantity = lineReq.Quantity,
                 UnitOfMeasure = material.UnitOfMeasure,
                 Status = BatchStatus.Quarantine,
-                ManufacturedDateUtc = DateTime.UtcNow.AddMonths(-3),
-                ExpiryDateUtc = DateTime.UtcNow.AddDays(material.ShelfLifeDays),
+                ManufacturedDateUtc = originalBatch?.ManufacturedDateUtc ?? DateTime.UtcNow.AddMonths(-3),
+                ExpiryDateUtc = originalBatch?.ExpiryDateUtc ?? DateTime.UtcNow.AddDays(material.ShelfLifeDays),
                 QaDispositionNotes = $"Returned via {rmaNumber} ({req.Condition}): {req.Reason}"
             };
 
@@ -342,6 +361,27 @@ public sealed class ShippingReturnsController : ControllerBase
             .FirstOrDefaultAsync(r => r.Id == id, ct)
             ?? throw new NotFoundDomainException(nameof(ReturnOrder), id);
 
+        if (req.TargetStatus == ReturnStatus.Restocked)
+        {
+            if (rma.Condition is ReturnCondition.Recall or ReturnCondition.TemperatureExcursion)
+                throw new DomainException($"Cannot restock a return with condition {rma.Condition}.", "RESTOCK_BLOCKED");
+
+            if (req.ESignature is null || string.IsNullOrWhiteSpace(req.ESignature.Password) || string.IsNullOrWhiteSpace(req.ESignature.Reason))
+                throw new DomainException("Restocking a return requires 21 CFR Part 11 e-signature verification.", "ESIGN_REQUIRED");
+
+            if (!Guid.TryParse(_currentUser.UserId, out var userId))
+                throw new UnauthorizedDomainException();
+
+            var signer = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct)
+                ?? throw new UnauthorizedDomainException();
+
+            if (!_hasher.Verify(req.ESignature.Password, signer.PasswordHash))
+                throw new UnauthorizedDomainException("Electronic signature password verification failed.");
+
+            _db.ESignatures.Add(ESignatureRecord.Create(
+                signer, "RETURN_RESTOCK", nameof(ReturnOrder), rma.Id, req.ESignature.Meaning, req.ESignature.Reason, _currentUser.IpAddress));
+        }
+
         rma.Status = req.TargetStatus;
         rma.DispositionNotes = req.Notes;
 
@@ -352,18 +392,31 @@ public sealed class ShippingReturnsController : ControllerBase
 
             if (req.TargetStatus == ReturnStatus.Restocked)
             {
+                var fromBinId = batch.StorageBinId;
                 batch.Status = BatchStatus.Approved;
                 if (req.RestockBinId.HasValue)
                 {
                     var destBin = await _db.StorageBins.FindAsync([req.RestockBinId.Value], ct);
                     if (destBin != null)
                     {
-                        if (batch.StorageBin != null)
-                            batch.StorageBin.CurrentLoadKg = Math.Max(0m, batch.StorageBin.CurrentLoadKg - line.Quantity);
-                        destBin.CurrentLoadKg += line.Quantity;
+                        batch.StorageBin?.ReleaseLoad(line.Quantity);
+                        destBin.AllocateLoad(line.Quantity);
                         batch.StorageBinId = destBin.Id;
                     }
                 }
+
+                _db.InventoryMovements.Add(new InventoryMovement
+                {
+                    BatchLotId = batch.Id,
+                    MovementType = MovementType.Putaway,
+                    FromBinId = fromBinId,
+                    ToBinId = batch.StorageBinId,
+                    Quantity = line.Quantity,
+                    UnitOfMeasure = line.UnitOfMeasure,
+                    ReferenceNumber = rma.RmaNumber,
+                    PerformedBy = _currentUser.Username,
+                    Notes = "QA-approved return restocked"
+                });
             }
             else if (req.TargetStatus == ReturnStatus.Scrapped || req.TargetStatus == ReturnStatus.ReturnedToVendor)
             {

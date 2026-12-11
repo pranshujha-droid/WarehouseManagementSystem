@@ -13,7 +13,9 @@ import {
   ScanBarcode,
   Truck,
   Database,
-  KeyRound
+  KeyRound,
+  Layers,
+  Syringe
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { CopilotDrawer } from './CopilotDrawer';
@@ -27,6 +29,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const navItems = [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard, show: true },
     { to: '/live-inventory', label: 'Live Inventory', icon: Activity, show: true },
+    { to: '/operations-hub', label: 'Operations Hub', icon: Layers, show: true },
+    { to: '/pharma-compliance', label: 'Vaccine & Compliance', icon: Syringe, show: true },
     { to: '/receiving', label: 'Receiving (GRN)', icon: PackageCheck, show: true },
     { to: '/scanner-putaway', label: 'Scanner & Put-Away', icon: ScanBarcode, show: true },
     { to: '/batches', label: 'Batches & QA', icon: Boxes, show: true },

@@ -30,7 +30,7 @@
     <PackageVersion Include="Microsoft.Agents.AI.OpenAI" Version="1.0.0-preview.260205.1" />
     <PackageVersion Include="Microsoft.Agents.AI.Workflows" Version="1.0.0-preview.260205.1" />
     <PackageVersion Include="Microsoft.Agents.AI.Hosting" Version="1.0.0-preview.260205.1" />
-    <PackageVersion Include="ModelContextProtocol" Version="0.1.0-preview.11" />
+    <PackageVersion Include="ModelContextProtocol" Version="2.4.1" />
 
     <!-- Testing -->
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />

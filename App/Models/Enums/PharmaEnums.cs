@@ -181,3 +181,91 @@ public enum ScanEntityType
     StorageBin = 2,
     Material = 3
 }
+
+public enum AllocationPolicy
+{
+    Fefo = 1,
+    Fifo = 2,
+    Lifo = 3
+}
+
+public enum SalesChannelType
+{
+    B2B = 1,
+    D2C = 2,
+    Marketplace = 3,
+    FactoryProduction = 4,
+    DistributorRoute = 5
+}
+
+public enum BillableActivityType
+{
+    InboundReceiving = 1,
+    StorageDaily = 2,
+    PickAndPack = 3,
+    Dispatch = 4,
+    ReturnProcessing = 5
+}
+
+public enum ReturnGrade
+{
+    Ungraded = 0,
+    GradeA_Restock = 1,
+    GradeB_Repack = 2,
+    GradeC_Scrap = 3
+}
+
+public enum WaveStatus
+{
+    Planned = 1,
+    Released = 2,
+    InProgress = 3,
+    Completed = 4
+}
+
+public enum ReplenishmentStatus
+{
+    Pending = 1,
+    Completed = 2,
+    Cancelled = 3
+}
+
+public enum SerializationLevel
+{
+    Unit = 1,
+    InnerCarton = 2,
+    MasterCase = 3,
+    PalletSscc = 4
+}
+
+public enum SerialStatus
+{
+    Active = 1,
+    Allocated = 2,
+    Shipped = 3,
+    Returned = 4,
+    Decommissioned = 5
+}
+
+public enum VvmStage
+{
+    Stage1_Good = 1,
+    Stage2_Usable = 2,
+    Stage3_DiscardPoint = 3,
+    Stage4_Expired = 4
+}
+
+public enum RecallClass
+{
+    ClassI = 1,
+    ClassII = 2,
+    ClassIII = 3
+}
+
+public enum CapaStatus
+{
+    Open = 1,
+    Investigating = 2,
+    ActionPlan = 3,
+    Closed = 4
+}

@@ -254,6 +254,70 @@ public static class DbSeeder
                 }
             );
 
+            db.ClientTenants.AddRange(
+                new ClientTenant
+                {
+                    ClientCode = "3PL-CIPLA",
+                    Name = "Cipla BioPharma 3PL",
+                    AllocationPolicy = AllocationPolicy.Fefo,
+                    MinShelfLifeDays = 60,
+                    StorageRatePerKgDay = 0.65m,
+                    PickRatePerUnit = 1.50m
+                },
+                new ClientTenant
+                {
+                    ClientCode = "3PL-SUN",
+                    Name = "Sun Pharma Logistics",
+                    AllocationPolicy = AllocationPolicy.Fifo,
+                    MinShelfLifeDays = 30,
+                    StorageRatePerKgDay = 0.45m,
+                    PickRatePerUnit = 1.10m
+                }
+            );
+
+            db.WavePlans.AddRange(
+                new WavePlan
+                {
+                    WaveNumber = "WAVE-DC-001",
+                    Channel = SalesChannelType.B2B,
+                    SlaPriority = 1,
+                    CutOffUtc = now.AddHours(4),
+                    Status = WaveStatus.Planned,
+                    OrderCount = 6,
+                    Notes = "Urgent regional DC pallet wave"
+                },
+                new WavePlan
+                {
+                    WaveNumber = "WAVE-BEAT-N1",
+                    Channel = SalesChannelType.DistributorRoute,
+                    RouteOrBeatCode = "BEAT-NORTH-VAN04",
+                    SlaPriority = 1,
+                    CutOffUtc = now.AddHours(2),
+                    Status = WaveStatus.Planned,
+                    OrderCount = 12,
+                    Notes = "Morning outlet van departure"
+                }
+            );
+
+            db.ChannelReservations.AddRange(
+                new ChannelReservation
+                {
+                    Channel = SalesChannelType.B2B,
+                    Material = apiParacetamol,
+                    ReservedQuantity = 200m,
+                    PriorityOrder = 1,
+                    CutOffUtc = now.AddHours(6)
+                },
+                new ChannelReservation
+                {
+                    Channel = SalesChannelType.D2C,
+                    Material = apiParacetamol,
+                    ReservedQuantity = 75m,
+                    PriorityOrder = 2,
+                    CutOffUtc = now.AddHours(3)
+                }
+            );
+
             await db.SaveChangesAsync(ct);
         }
     }

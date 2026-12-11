@@ -50,4 +50,25 @@ public class ESignatureRecord : BaseEntity
     public string Meaning { get; set; } = "Approval"; // Approval, Verification, Rejection
     public DateTime SignedAtUtc { get; set; } = DateTime.UtcNow;
     public string? IpAddress { get; set; }
+
+    public static ESignatureRecord Create(
+        AppUser signer,
+        string actionName,
+        string entityName,
+        Guid entityId,
+        string meaning,
+        string reason,
+        string? ipAddress = null) => new()
+        {
+            UserId = signer.Id,
+            SignerUsername = signer.Username,
+            SignerFullName = signer.FullName,
+            SignerRole = signer.Role.ToString(),
+            ActionName = actionName,
+            EntityName = entityName,
+            EntityId = entityId,
+            Meaning = meaning,
+            Reason = reason.Trim(),
+            IpAddress = ipAddress
+        };
 }
